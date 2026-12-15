@@ -35,7 +35,7 @@ function aviso(texto) {
 const ETIQUETAS = {
   nombre: 'Nombre', especie: 'Especie', tipo: 'Cómo se muestra (Perro, Gata…)', foto: 'Foto', img: 'Imagen', estado: 'Estado',
   edad: 'Edad', texto: 'Su historia', cat: 'Categoría', detalle: 'Descripción', precio: 'Precio (pesos)', destacado: 'Destacado en el inicio',
-  id: 'Código interno', agotado: 'Agotado', nota_agotado: 'Mensaje cuando está agotado', titulo: 'Título', premio: 'Premio', valor: 'Valor del número (pesos)', fecha: 'Cuándo juega',
+  id: 'Código interno', ref: 'Referencia', agotado: 'Agotado', nota_agotado: 'Mensaje cuando está agotado', titulo: 'Título', premio: 'Premio', valor: 'Valor del número (pesos)', fecha: 'Cuándo juega',
   vendidos: 'Números vendidos', total: 'Cantidad de números', monto: 'Monto al mes (pesos)', que: 'Qué cubre',
   pre: 'Texto pequeño', t: 'Título', d: 'Descripción', ir: 'Lleva a (enlace)', color: 'Color', tag: 'Etiqueta',
   resumen: 'Resumen', cuerpo: 'Texto completo (admite HTML)', banco: 'Banco', numero: 'Número que se muestra', copiar: 'Número para copiar (sin espacios)',
@@ -50,6 +50,7 @@ const AYUDA_CAMPO = {
   cat: 'Escríbela igual que en «Categorías» (Medias, Camisetas…).',
   pendiente: 'Al bajarlo, la barra muestra cuánto se ha reunido.',
   nota_agotado: 'Opcional, por ejemplo «Vuelve en enero». Solo se ve si está marcado como agotado.',
+  ref: 'Se pone sola. Es el código que le llega a la fundación en el pedido de WhatsApp; cada estilo debe tener la suya.',
   id: 'Se llena solo. No lo cambies si ya hay pedidos con este producto.',
 };
 const NUMEROS = new Set(['precio', 'monto', 'valor', 'total', 'pendiente']);
@@ -63,7 +64,7 @@ const SECCIONES = [
   { id: 'animales', nombre: 'Animalitos', ayuda: 'Los rescatados que salen en «Adopta». El orden de aquí es el orden del sitio.',
     titulo: (x) => x.nombre || 'Sin nombre', plantilla: () => ({ nombre: '', especie: 'perro', tipo: 'Perro', foto: '', estado: 'hogar', edad: '', texto: '' }) },
   { id: 'productos', nombre: 'Tienda', ayuda: 'Productos de la tienda con causa: fotos, precios y descripción.',
-    titulo: (x) => x.nombre || 'Sin nombre', plantilla: () => ({ id: '', nombre: '', cat: '', foto: '', detalle: '', precio: null, destacado: false, agotado: false, nota_agotado: '' }) },
+    titulo: (x) => x.nombre || 'Sin nombre', plantilla: () => ({ id: '', ref: '', nombre: '', cat: '', foto: '', detalle: '', precio: null, destacado: false, agotado: false, nota_agotado: '' }) },
   { id: 'categorias', nombre: 'Categorías', ayuda: 'Los círculos de la tienda. El nombre debe ser igual a la «Categoría» de los productos.',
     titulo: (x) => x.cat || 'Sin nombre', plantilla: () => ({ cat: '', img: '' }) },
   { id: 'rifas', nombre: 'Rifas', ayuda: 'Si no hay ninguna, el sitio dice que están preparando la próxima.',
@@ -178,6 +179,11 @@ function campo(obj, clave, alCambiar) {
     el('input', { type: 'text', value: v ?? '', oninput: (e) => cambio(e.target.value) }), ayuda);
 }
 
+// Referencia corta y única para cada producto: RP-001, RP-002…
+function siguienteRef(lista) {
+  const max = lista.reduce((m, p) => Math.max(m, Number(/^RP-(\d+)$/.exec(p.ref || '')?.[1] || 0)), 0);
+  return 'RP-' + String(max + 1).padStart(3, '0');
+}
 const slug = (t) => t.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
 
 // ── Secciones ──
@@ -215,7 +221,7 @@ function pintarLista(sec) {
     });
     zona.append(el('button', { type: 'button', class: 'btn agregar', onclick: () => {
       const nuevo = lista.length && sec.id !== 'rifas' ? vaciar(lista[0], sec.plantilla()) : sec.plantilla();
-      if (sec.id === 'productos') nuevo._idAuto = true;
+      if (sec.id === 'productos') { nuevo._idAuto = true; nuevo.ref = siguienteRef(lista); }
       lista.push(nuevo); marcar(); pintar();
       zona.lastElementChild.previousElementSibling?.scrollIntoView({ behavior: 'smooth', block: 'center' });
     } }, '+ Agregar'));
@@ -303,6 +309,7 @@ async function cargar() {
   const d = await pedir('GET', '/api/contenido');
   // Los productos viejos no traen estos campos: se completan para que se puedan editar.
   for (const p of d.productos || []) { if (!('agotado' in p)) p.agotado = false; if (!('nota_agotado' in p)) p.nota_agotado = ''; }
+  for (const p of d.productos || []) if (!p.ref) p.ref = siguienteRef(d.productos);
   original = JSON.stringify(d);
   datos = JSON.parse(original);
   marcar();

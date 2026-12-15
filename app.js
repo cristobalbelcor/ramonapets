@@ -18,10 +18,12 @@ let carro=[];
 try{ carro=JSON.parse(localStorage.getItem("rp-carro")||"[]").filter(i=>D.productos.some(p=>p.id===i.id&&!p.agotado)); }catch(e){}
 const guardar=()=>{ try{ localStorage.setItem("rp-carro",JSON.stringify(carro)); }catch(e){} };
 const prod = id => D.productos.find(p=>p.id===id);
+const refDe = p => p.ref || p.id;
+const urlFoto = f => !f ? "" : /^https?:/.test(f) ? f : location.origin + "/" + encodeURI(f.replace(/^\/+/, ""));
 function pintarCarro(){
   const total=carro.reduce((s,i)=>s+i.n,0); $("#cuenta").textContent=total; $("#pedir").disabled=!total;
   $("#items").innerHTML = total ? carro.map(i=>{ const p=prod(i.id);
-    return `<div class="item"><img src="${p.foto}" alt=""><div><b>${p.nombre}</b><small>${p.precio?pesos(p.precio):"Precio por confirmar"}</small></div>
+    return `<div class="item"><img src="${p.foto}" alt=""><div><b>${p.nombre}</b><small>Ref. ${refDe(p)} · ${p.precio?pesos(p.precio):"Precio por confirmar"}</small></div>
     <div class="cant"><button data-m="${p.id}" aria-label="Quitar uno">−</button><b>${i.n}</b><button data-s="${p.id}" aria-label="Agregar uno">+</button></div></div>`; }).join("")
     : `<div class="vacio"><img src="img/foto/mascota.webp" alt="" width="120" height="120"><p>Tu carrito está vacío.</p><a class="btn" href="#tienda" data-cerrar-c>Ver la tienda</a></div>`;
 }
@@ -35,12 +37,24 @@ $("#masBtn").onclick=()=>panel(hoja,true);
 $$("[data-cerrar]").forEach(v=>v.onclick=()=>{ panel(cajon,false); panel(hoja,false); });
 hoja.addEventListener("click",e=>{ if(e.target.closest("a")) panel(hoja,false); });
 document.addEventListener("keydown",e=>{ if(e.key==="Escape"){ panel(cajon,false); panel(hoja,false); } });
-$("#pedir").onclick=()=>{ const l=carro.map(i=>{ const p=prod(i.id); return `• ${i.n} × ${p.nombre}${p.precio?` (${pesos(p.precio)} c/u)`:""}`; });
-  window.open(wa(`Hola Ramona Pets 🧡 Quisiera hacer este pedido:\n${l.join("\n")}\n\n¿Me confirman disponibilidad, valor y forma de pago?`),"_blank","noopener"); };
+/* El pedido lleva la referencia, la categoría, la descripción y el enlace a la foto de cada artículo,
+   para que la fundación sepa exactamente cuál es aunque haya varios estilos parecidos. */
+$("#pedir").onclick=()=>{
+  const l=carro.map((i,k)=>{ const p=prod(i.id);
+    return [`*${k+1}. ${p.nombre}* (Ref. ${refDe(p)})`,
+      `Categoría: ${p.cat}`,
+      `Cantidad: ${i.n}${p.precio?` · ${pesos(p.precio)} c/u · Subtotal ${pesos(p.precio*i.n)}`:" · Precio por confirmar"}`,
+      p.detalle?`Descripción: ${p.detalle}`:"",
+      p.foto?`Foto: ${urlFoto(p.foto)}`:""].filter(Boolean).join("\n"); });
+  const unidades=carro.reduce((s,i)=>s+i.n,0);
+  const conPrecio=carro.every(i=>prod(i.id).precio);
+  const total=carro.reduce((s,i)=>s+(prod(i.id).precio||0)*i.n,0);
+  const pie=`Total: ${unidades} ${unidades===1?"artículo":"artículos"}${conPrecio?` · ${pesos(total)}`:total?` · ${pesos(total)} + lo que falta por confirmar`:""}`;
+  window.open(wa(`Hola Ramona Pets 🧡 Quisiera hacer este pedido:\n\n${l.join("\n\n")}\n\n${pie}\n\n¿Me confirman disponibilidad, valor y forma de pago?`),"_blank","noopener"); };
 
 /* ---------- tarjetas ---------- */
 const tarjetaProd = p => `<article class="prod${p.agotado?" agotado":""}"><div class="foto"><img src="${p.foto}" alt="${p.nombre}" loading="lazy">${p.agotado?'<span class="etq agot">Agotado</span>':p.destacado?'<span class="etq">Con causa</span>':""}</div>
-  <div class="cuerpo"><small>${p.cat}</small><h3>${p.nombre}</h3><p>${p.detalle}</p>${p.agotado?`<p class="nota-agot">${p.nota_agotado||"Agotado por ahora. Escríbenos y te avisamos cuando vuelva."}</p>`:""}
+  <div class="cuerpo"><small>${p.cat} · Ref. ${refDe(p)}</small><h3>${p.nombre}</h3><p>${p.detalle}</p>${p.agotado?`<p class="nota-agot">${p.nota_agotado||"Agotado por ahora. Escríbenos y te avisamos cuando vuelva."}</p>`:""}
   <div class="fila-precio"><span class="${p.precio?"precio":"precio nop"}">${p.precio?pesos(p.precio):"Pregunta el precio"}</span>
   ${p.agotado?`<button class="mas" disabled aria-label="${p.nombre} está agotado">+</button>`:`<button class="mas" data-add="${p.id}" aria-label="Agregar ${p.nombre} al carrito">+</button>`}</div></div></article>`;
 const nombreCorto = a => a.nombre.split(" ")[0];
