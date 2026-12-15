@@ -15,7 +15,7 @@ function enlazar(r=document){
 
 /* ---------- carrito ---------- */
 let carro=[];
-try{ carro=JSON.parse(localStorage.getItem("rp-carro")||"[]").filter(i=>D.productos.some(p=>p.id===i.id)); }catch(e){}
+try{ carro=JSON.parse(localStorage.getItem("rp-carro")||"[]").filter(i=>D.productos.some(p=>p.id===i.id&&!p.agotado)); }catch(e){}
 const guardar=()=>{ try{ localStorage.setItem("rp-carro",JSON.stringify(carro)); }catch(e){} };
 const prod = id => D.productos.find(p=>p.id===id);
 function pintarCarro(){
@@ -39,10 +39,10 @@ $("#pedir").onclick=()=>{ const l=carro.map(i=>{ const p=prod(i.id); return `•
   window.open(wa(`Hola Ramona Pets 🧡 Quisiera hacer este pedido:\n${l.join("\n")}\n\n¿Me confirman disponibilidad, valor y forma de pago?`),"_blank","noopener"); };
 
 /* ---------- tarjetas ---------- */
-const tarjetaProd = p => `<article class="prod"><div class="foto"><img src="${p.foto}" alt="${p.nombre}" loading="lazy">${p.destacado?'<span class="etq">Con causa</span>':""}</div>
-  <div class="cuerpo"><small>${p.cat}</small><h3>${p.nombre}</h3><p>${p.detalle}</p>
+const tarjetaProd = p => `<article class="prod${p.agotado?" agotado":""}"><div class="foto"><img src="${p.foto}" alt="${p.nombre}" loading="lazy">${p.agotado?'<span class="etq agot">Agotado</span>':p.destacado?'<span class="etq">Con causa</span>':""}</div>
+  <div class="cuerpo"><small>${p.cat}</small><h3>${p.nombre}</h3><p>${p.detalle}</p>${p.agotado?`<p class="nota-agot">${p.nota_agotado||"Agotado por ahora. Escríbenos y te avisamos cuando vuelva."}</p>`:""}
   <div class="fila-precio"><span class="${p.precio?"precio":"precio nop"}">${p.precio?pesos(p.precio):"Pregunta el precio"}</span>
-  <button class="mas" data-add="${p.id}" aria-label="Agregar ${p.nombre} al carrito">+</button></div></div></article>`;
+  ${p.agotado?`<button class="mas" disabled aria-label="${p.nombre} está agotado">+</button>`:`<button class="mas" data-add="${p.id}" aria-label="Agregar ${p.nombre} al carrito">+</button>`}</div></div></article>`;
 const nombreCorto = a => a.nombre.split(" ")[0];
 const tarjetaAni = (a, mini) => `<article class="ani${mini?" mini":""}"><div class="foto"><img src="${a.foto}" alt="${a.nombre}, ${a.tipo.toLowerCase()} rescatado" loading="lazy"><span class="tag ${a.estado==="ayuda"?"ayuda":""}">${a.estado==="ayuda"?"Necesita apoyo":"Busca hogar"}</span></div>
   <div class="cuerpo"><h3>${a.nombre}</h3><small>${a.tipo}${a.edad?" · "+a.edad:""}</small>${mini?"":`<p>${a.texto}</p>`}
