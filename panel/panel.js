@@ -12,15 +12,17 @@ const el = (tag, props = {}, ...hijos) => {
   return n;
 };
 
-async function pedir(metodo, url, cuerpo, tipo = 'application/json') {
+let versionDatos = '';   // ETag de lo que se cargó: el servidor rechaza guardar encima de algo más nuevo
+async function pedir(metodo, url, cuerpo, tipo = 'application/json', extra = {}) {
   const r = await fetch(url, {
     method: metodo, credentials: 'same-origin',
-    headers: cuerpo !== undefined ? { 'X-Panel': '1', 'Content-Type': tipo } : { 'X-Panel': '1' },
+    headers: { 'X-Panel': '1', ...(cuerpo !== undefined ? { 'Content-Type': tipo } : {}), ...extra },
     body: cuerpo === undefined ? undefined : tipo === 'application/json' ? JSON.stringify(cuerpo) : cuerpo,
   });
   const j = await r.json().catch(() => ({}));
+  if (url === '/api/contenido' && r.headers.get('ETag')) versionDatos = r.headers.get('ETag');
   if (r.status === 401 && url !== '/api/entrar') { mostrarEntrar(); throw new Error(j.error || 'Tienes que entrar de nuevo.'); }
-  if (!r.ok) throw new Error(j.error || 'No se pudo completar.');
+  if (!r.ok) throw Object.assign(new Error(j.error || 'No se pudo completar.'), { status: r.status });
   return j;
 }
 
@@ -98,29 +100,87 @@ function marcar() {
 }
 window.addEventListener('beforeunload', (e) => { if (datos && sucio()) e.preventDefault(); });
 
-// ── Fotos: se achican en el navegador antes de subir (máx. 1600 px, WEBP) ──
-async function subirFoto(archivo) {
-  let cuerpo = archivo, tipo = archivo.type;
-  try {
-    const bmp = await createImageBitmap(archivo);
-    const escala = Math.min(1, 1600 / Math.max(bmp.width, bmp.height));
-    const c = document.createElement('canvas');
-    c.width = Math.round(bmp.width * escala); c.height = Math.round(bmp.height * escala);
-    c.getContext('2d').drawImage(bmp, 0, 0, c.width, c.height);
-    const blob = await new Promise((ok) => c.toBlob(ok, 'image/webp', 0.85));
-    if (blob && blob.type === 'image/webp') { cuerpo = blob; tipo = 'image/webp'; }
-    else { const j = await new Promise((ok) => c.toBlob(ok, 'image/jpeg', 0.85)); if (j) { cuerpo = j; tipo = 'image/jpeg'; } }
-  } catch { /* se sube tal cual */ }
-  const r = await pedir('POST', '/api/foto', cuerpo, tipo);
-  return r.ruta;
+// ── Fotos ──
+// Cada sección muestra las fotos con una forma fija en el sitio (ancho / alto). Al subir, la foto se recorta
+// a esa forma (la persona elige el encuadre) y se guarda a un tamaño fijo: así nunca se ve gigante ni deformada.
+const ASPECTO = { productos: 1, categorias: 1, formas: 1, rifas: 1, historias: 1, animales: 4 / 3, consejos: 16 / 9 };
+const ANCHO_SALIDA = 1200;
+
+async function aBlob(canvas) {
+  const w = await new Promise((ok) => canvas.toBlob(ok, 'image/webp', 0.85));
+  if (w && w.type === 'image/webp') return w;
+  return new Promise((ok) => canvas.toBlob(ok, 'image/jpeg', 0.85));
 }
-function elegirFoto(alListo) {
+
+// Recuadro para acomodar la foto: arrastrar para mover, barra para acercar. Devuelve un Blob o null.
+function encuadrar(bmp, aspecto) {
+  return new Promise((listo) => {
+    const anchoVista = Math.min(460, window.innerWidth - 64);
+    const altoVista = Math.round(anchoVista / aspecto);
+    const lienzo = el('canvas', { width: anchoVista, height: altoVista, class: 'lienzo' });
+    const ctx = lienzo.getContext('2d');
+    const cubre = Math.max(anchoVista / bmp.width, altoVista / bmp.height); // escala mínima que llena el recuadro
+    let zoom = 1, x = 0, y = 0;                                              // x, y = esquina de la foto en el recuadro
+    const escala = () => cubre * zoom;
+    const limitar = () => {
+      const w = bmp.width * escala(), h = bmp.height * escala();
+      x = Math.min(0, Math.max(anchoVista - w, x));
+      y = Math.min(0, Math.max(altoVista - h, y));
+    };
+    const dibujar = () => { limitar(); ctx.clearRect(0, 0, anchoVista, altoVista); ctx.drawImage(bmp, x, y, bmp.width * escala(), bmp.height * escala()); };
+    // empieza centrada
+    x = (anchoVista - bmp.width * cubre) / 2; y = (altoVista - bmp.height * cubre) / 2;
+
+    let arrastre = null;
+    lienzo.addEventListener('pointerdown', (e) => { arrastre = { px: e.clientX, py: e.clientY, x, y }; lienzo.setPointerCapture(e.pointerId); });
+    lienzo.addEventListener('pointermove', (e) => { if (!arrastre) return; x = arrastre.x + e.clientX - arrastre.px; y = arrastre.y + e.clientY - arrastre.py; dibujar(); });
+    lienzo.addEventListener('pointerup', () => { arrastre = null; });
+    lienzo.addEventListener('pointercancel', () => { arrastre = null; });
+
+    const barra = el('input', { type: 'range', min: '1', max: '3', step: '0.01', value: '1', 'aria-label': 'Acercar' });
+    barra.addEventListener('input', () => {
+      // acerca hacia el centro del recuadro
+      const cx = anchoVista / 2, cy = altoVista / 2, antes = escala();
+      zoom = Number(barra.value);
+      x = cx - (cx - x) * escala() / antes; y = cy - (cy - y) * escala() / antes;
+      dibujar();
+    });
+
+    const cerrar = (resultado) => { dlg.close(); dlg.remove(); listo(resultado); };
+    const dlg = el('dialog', { class: 'encuadre' },
+      el('h2', {}, 'Acomoda la foto'),
+      el('p', { class: 'ayuda' }, 'Así se va a ver en el sitio. Arrastra la foto para moverla y usa la barra para acercarla.'),
+      lienzo,
+      el('label', { class: 'zoom' }, el('span', {}, '−'), barra, el('span', {}, '+')),
+      el('div', { class: 'encuadre-botones' },
+        el('button', { type: 'button', class: 'btn sec', onclick: () => cerrar(null) }, 'Cancelar'),
+        el('button', { type: 'button', class: 'btn', onclick: async () => {
+          const salida = el('canvas', { width: ANCHO_SALIDA, height: Math.round(ANCHO_SALIDA / aspecto) });
+          const f = ANCHO_SALIDA / anchoVista;
+          const c2 = salida.getContext('2d');
+          c2.imageSmoothingQuality = 'high';
+          c2.drawImage(bmp, x * f, y * f, bmp.width * escala() * f, bmp.height * escala() * f);
+          cerrar(await aBlob(salida));
+        } }, 'Usar esta foto')));
+    dlg.addEventListener('cancel', (e) => { e.preventDefault(); cerrar(null); });
+    document.body.append(dlg);
+    dlg.showModal();
+    dibujar();
+  });
+}
+
+function elegirFoto(alListo, aspecto = 1) {
   const inp = el('input', { type: 'file', accept: 'image/*' });
   inp.addEventListener('change', async () => {
     const f = inp.files[0];
     if (!f) return;
+    let bmp;
+    try { bmp = await createImageBitmap(f); }
+    catch { aviso('No se pudo abrir esa foto. Prueba con una JPG o PNG.'); return; }
+    const blob = await encuadrar(bmp, aspecto);
+    if (!blob) return;
     aviso('Subiendo la foto…');
-    try { alListo(await subirFoto(f)); aviso('Foto lista. Recuerda guardar.'); }
+    try { const r = await pedir('POST', '/api/foto', blob, blob.type); alListo(r.ruta); aviso('Foto lista. Recuerda guardar.'); }
     catch (e) { aviso(e.message); }
   });
   inp.click();
@@ -128,17 +188,18 @@ function elegirFoto(alListo) {
 const src = (ruta) => (!ruta ? '' : /^https?:/.test(ruta) ? ruta : '/' + ruta.replace(/^\/+/, ''));
 
 // ── Campos ──
-function campo(obj, clave, alCambiar) {
+function campo(obj, clave, alCambiar, aspecto = 1) {
   const v = obj[clave];
   const etiqueta = ETIQUETAS[clave] || clave;
   const ayuda = AYUDA_CAMPO[clave] ? el('small', {}, AYUDA_CAMPO[clave]) : null;
   const cambio = (nv) => { obj[clave] = nv; marcar(); if (alCambiar) alCambiar(); };
 
   if (clave === 'foto' || clave === 'img') {
-    const vista = () => (obj[clave] ? el('img', { src: src(obj[clave]), alt: '' }) : el('div', { class: 'vacia' }, 'Sin foto'));
+    // la miniatura tiene la misma forma que en el sitio
+    const vista = () => { const v = obj[clave] ? el('img', { src: src(obj[clave]), alt: '' }) : el('div', { class: 'vacia' }, 'Sin foto'); v.style.aspectRatio = String(aspecto); return v; };
     const caja = el('div', { class: 'foto' });
     const pintar = () => {
-      caja.replaceChildren(vista(), el('button', { type: 'button', class: 'btn sec peq', onclick: () => elegirFoto((r) => { cambio(r); pintar(); }) }, obj[clave] ? 'Cambiar foto' : 'Subir foto'));
+      caja.replaceChildren(vista(), el('button', { type: 'button', class: 'btn sec peq', onclick: () => elegirFoto((r) => { cambio(r); pintar(); }, aspecto) }, obj[clave] ? 'Cambiar foto' : 'Subir foto'));
     };
     pintar();
     return el('div', { class: 'campo' }, el('span', {}, etiqueta), caja);
@@ -207,7 +268,7 @@ function pintarLista(sec) {
         }
       };
       const mover = (d) => { const j = i + d; [lista[i], lista[j]] = [lista[j], lista[i]]; marcar(); pintar(); };
-      const campos = Object.keys(item).filter((k) => !k.startsWith('_') && !(sec.id === 'productos' && k === 'id')).map((k) => campo(item, k, refrescarTitulo));
+      const campos = Object.keys(item).filter((k) => !k.startsWith('_') && !(sec.id === 'productos' && k === 'id')).map((k) => campo(item, k, refrescarTitulo, ASPECTO[sec.id] || 1));
       zona.append(el('article', { class: 'tarjeta' },
         el('div', { class: 'tarjeta-cab' }, h3,
           el('div', { class: 'acciones' },
@@ -249,7 +310,7 @@ function pintarHistorias() {
         el('button', { type: 'button', class: 'icono', 'aria-label': 'Antes', disabled: i === 0, onclick: () => { [lista[i - 1], lista[i]] = [lista[i], lista[i - 1]]; marcar(); pintar(); } }, '←'),
         el('button', { type: 'button', class: 'icono', 'aria-label': 'Después', disabled: i === lista.length - 1, onclick: () => { [lista[i + 1], lista[i]] = [lista[i], lista[i + 1]]; marcar(); pintar(); } }, '→'),
         el('button', { type: 'button', class: 'icono borrar', 'aria-label': 'Quitar', onclick: () => { if (confirm('¿Quitar esta foto?')) { lista.splice(i, 1); marcar(); pintar(); } } }, '✕'))))),
-    el('button', { type: 'button', class: 'btn agregar', onclick: () => elegirFoto((r) => { lista.push(r); marcar(); pintar(); }) }, '+ Agregar foto'));
+    el('button', { type: 'button', class: 'btn agregar', onclick: () => elegirFoto((r) => { lista.push(r); marcar(); pintar(); }, ASPECTO.historias) }, '+ Agregar foto'));
   };
   pintar();
   return zona;
@@ -339,11 +400,16 @@ $('#guardar').addEventListener('click', async () => {
   $('#guardar').disabled = true;
   try {
     const limpio = limpiarInternos(datos);
-    await pedir('PUT', '/api/contenido', limpio);
+    await pedir('PUT', '/api/contenido', limpio, 'application/json', { 'If-Match': versionDatos });
     original = JSON.stringify(datos);
     marcar();
     aviso('Guardado. Ya se ve en el sitio.');
-  } catch (e) { aviso(e.message); marcar(); }
+  } catch (e) {
+    marcar();
+    if (e.status === 409) {
+      if (confirm(e.message + '\n\n¿Cargar lo último ahora? Lo que no guardaste se pierde.')) { await cargar(); aviso('Listo: ya ves lo último. Vuelve a hacer tu cambio.'); }
+    } else aviso(e.message);
+  }
 });
 $('#descartar').addEventListener('click', async () => {
   if (!confirm('¿Descartar los cambios que no has guardado?')) return;

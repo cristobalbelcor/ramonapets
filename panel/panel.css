@@ -77,3 +77,18 @@ textarea{min-height:90px;resize:vertical}
   .barra-der{margin-left:auto}
   .campos{grid-template-columns:1fr}
 }
+
+/* Miniaturas con la forma del sitio */
+.foto img,.foto .vacia{height:auto;width:110px;max-height:110px;object-fit:cover}
+.galeria img{aspect-ratio:1}
+
+/* Recuadro para acomodar la foto */
+.encuadre{border:0;border-radius:20px;padding:20px;box-shadow:0 20px 60px rgba(0,0,0,.25);max-width:calc(100vw - 24px)}
+.encuadre::backdrop{background:rgba(30,20,40,.55)}
+.encuadre h2{font-size:1.15rem}
+.encuadre .ayuda{margin:0 0 12px;font-size:.9rem}
+.lienzo{display:block;border-radius:12px;background:#EDE6DD;cursor:grab;touch-action:none;margin:0 auto}
+.lienzo:active{cursor:grabbing}
+.zoom{display:flex;align-items:center;gap:10px;margin:14px 0;font-weight:700;color:var(--soft)}
+.zoom input{flex:1;padding:0;border:0;accent-color:var(--coral)}
+.encuadre-botones{display:flex;justify-content:flex-end;gap:8px}

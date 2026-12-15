@@ -48,6 +48,8 @@ function guardarContenido(nuevo) {
   for (const f of viejas.slice(0, Math.max(0, viejas.length - GUARDAR_VERSIONES))) fs.unlinkSync(path.join(HISTORIAL, f));
 }
 
+const version = () => '"' + crypto.createHash('sha256').update(JSON.stringify(contenido)).digest('hex').slice(0, 20) + '"';
+
 // ── Sesiones ──
 let sesiones = {};
 try { sesiones = JSON.parse(fs.readFileSync(ARCH_SESIONES, 'utf8')); } catch { /* sin sesiones */ }
@@ -174,11 +176,15 @@ async function api(req, res, url) {
     guardarSesiones();
     return json(res, 200, { ok: true }, { 'Set-Cookie': 'rp_panel=; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=0' });
   }
-  if (ruta === '/api/contenido' && metodo === 'GET') return json(res, 200, contenido);
+  // La versión (ETag) evita que un panel abierto hace rato pise lo que otro guardó después.
+  if (ruta === '/api/contenido' && metodo === 'GET') return json(res, 200, contenido, { ETag: version() });
   if (ruta === '/api/contenido' && metodo === 'PUT') {
     let nuevo;
     try { nuevo = JSON.parse((await leerCuerpo(req, 2e6)).toString()); } catch { return json(res, 400, { error: 'No se pudo leer lo que se envió.' }); }
     if (!nuevo || typeof nuevo !== 'object' || Array.isArray(nuevo)) return json(res, 400, { error: 'Formato inválido.' });
+    if (req.headers['if-match'] !== version()) {
+      return json(res, 409, { error: 'Alguien guardó cambios mientras tenías el panel abierto. Recarga la página para ver lo último y vuelve a hacer tu cambio.' });
+    }
     // Cada sección conserva su tipo (lista sigue siendo lista, etc.) para no romper el sitio.
     for (const [k, v] of Object.entries(contenido)) {
       if (!(k in nuevo)) return json(res, 400, { error: `Falta la sección «${k}».` });
@@ -186,7 +192,7 @@ async function api(req, res, url) {
       if (t(v) !== t(nuevo[k]) && !(t(v) === 'nulo' || t(nuevo[k]) === 'nulo')) return json(res, 400, { error: `La sección «${k}» cambió de tipo.` });
     }
     guardarContenido(nuevo);
-    return json(res, 200, { ok: true });
+    return json(res, 200, { ok: true }, { ETag: version() });
   }
   if (ruta === '/api/historial' && metodo === 'GET') {
     const lista = fs.readdirSync(HISTORIAL).filter((f) => f.endsWith('.json')).sort().reverse();

@@ -772,3 +772,13 @@ h2{color:var(--ink)}
 .etq.agot{background:#4A4858}
 .prod .nota-agot{color:var(--brand-d);font-weight:700;font-size:.85rem;margin:0 0 8px;flex:none}
 .mas:disabled{background:#D9D4DC;cursor:not-allowed}
+
+/* Carriles en computador: cada tarjeta tiene su ancho fijo, haya pocas o muchas.
+   (Antes repartían todo el ancho: con un solo producto destacado, la foto ocupaba la página entera.) */
+@media (min-width:901px){
+  #prodInicio,#felicesLista{grid-auto-columns:calc((100% - 48px) / 4);overflow-x:auto;scrollbar-width:thin}
+  #consejosLista{grid-auto-columns:calc((100% - 32px) / 3);overflow-x:auto;scrollbar-width:thin}
+}
+@media (min-width:1181px){
+  #aniInicio{grid-auto-columns:calc((100% - 80px) / 6);overflow-x:auto;scrollbar-width:thin}
+}
