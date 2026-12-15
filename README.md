@@ -2,7 +2,7 @@
 
 Sitio web de la **Fundación Ramona Pets**, que rescata, rehabilita y da en adopción perros y gatos en Bogotá y alrededores desde 2015.
 
-**En vivo:** https://ramonapets.classify.in.net
+**En vivo:** https://fundacionramonapets.org
 
 ![Portada en escritorio](docs/capturas/pc-inicio.jpg)
 
