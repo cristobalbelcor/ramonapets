@@ -215,11 +215,41 @@ function llmsTxt(c, html) {
   return L.join('\n') + '\n';
 }
 
+
+// ── IndexNow: avisa a Bing (y a Yandex, Naver, Seznam…) cuando cambia el contenido ──
+// La clave vive en datos/indexnow.txt y se publica en /<clave>.txt, como pide el protocolo.
+let CLAVE_IN = '';
+function iniciarIndexNow(dirDatos) {
+  const arch = path.join(dirDatos, 'indexnow.txt');
+  try { CLAVE_IN = fs.readFileSync(arch, 'utf8').trim(); } catch { /* no existe */ }
+  if (!/^[a-f0-9]{32}$/.test(CLAVE_IN)) { CLAVE_IN = require('node:crypto').randomBytes(16).toString('hex'); fs.writeFileSync(arch, CLAVE_IN + '\n'); }
+}
+function urlsDelSitio(c) {
+  return Object.entries(PAGINAS).filter(([k]) => k !== 'rifas' || hayRifas(c)).map(([, p]) => SITIO + p.ruta)
+    .concat(articulos(c).map((a) => SITIO + '/' + a.slug));
+}
+async function enviarIndexNow(c) {
+  if (!CLAVE_IN) return 'sin clave';
+  const r = await fetch('https://api.indexnow.org/indexnow', {
+    method: 'POST', headers: { 'Content-Type': 'application/json; charset=utf-8' },
+    body: JSON.stringify({ host: new URL(SITIO).host, key: CLAVE_IN, keyLocation: `${SITIO}/${CLAVE_IN}.txt`, urlList: urlsDelSitio(c) }),
+  });
+  return r.status;
+}
+// Se espera 2 minutos después del último guardado, para mandar un solo aviso aunque guarde varias veces.
+let esperaIN;
+function avisarBuscadores(c) {
+  clearTimeout(esperaIN);
+  esperaIN = setTimeout(() => enviarIndexNow(c).then((st) => console.log('IndexNow:', st)).catch((e) => console.error('IndexNow:', e.message)), 120e3);
+  esperaIN.unref();
+}
+
 // Devuelve true si atendió la ruta.
 function manejar(ruta, res, c, raiz, fechaDatos, cabeceras) {
   const enviar = (tipo, cuerpo, cache) => { res.writeHead(200, { ...cabeceras, 'Content-Type': tipo, 'Cache-Control': cache }); res.end(cuerpo); };
   leerIndex(raiz);
   const fecha = new Date(Math.max(fechaDatos(), cacheHtml.mtime)).toISOString().slice(0, 10);
+  if (CLAVE_IN && ruta === `/${CLAVE_IN}.txt`) return enviar('text/plain; charset=utf-8', CLAVE_IN, 'public, max-age=86400'), true;
   if (ruta === '/robots.txt') return enviar('text/plain; charset=utf-8', robotsTxt(), 'public, max-age=3600'), true;
   if (ruta === '/sitemap.xml') return enviar('application/xml; charset=utf-8', sitemap(c, fecha), 'public, max-age=3600'), true;
   if (ruta === '/llms.txt') return enviar('text/plain; charset=utf-8', llmsTxt(c, leerIndex(raiz)), 'public, max-age=3600'), true;
@@ -231,4 +261,4 @@ function manejar(ruta, res, c, raiz, fechaDatos, cabeceras) {
   return false;
 }
 
-module.exports = { manejar, slug };
+module.exports = { manejar, slug, iniciarIndexNow, avisarBuscadores, enviarIndexNow };

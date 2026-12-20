@@ -23,6 +23,7 @@ const GUARDAR_VERSIONES = 80;
 
 for (const d of [DATOS, HISTORIAL, SUBIDAS]) fs.mkdirSync(d, { recursive: true });
 stats.iniciar(DATOS);
+seo.iniciarIndexNow(DATOS);
 
 // ── Contenido ──
 function sembrar() {
@@ -49,6 +50,7 @@ function guardarContenido(nuevo) {
   contenido = nuevo;
   const viejas = fs.readdirSync(HISTORIAL).filter((f) => f.endsWith('.json')).sort();
   for (const f of viejas.slice(0, Math.max(0, viejas.length - GUARDAR_VERSIONES))) fs.unlinkSync(path.join(HISTORIAL, f));
+  seo.avisarBuscadores(contenido);
 }
 
 const version = () => '"' + crypto.createHash('sha256').update(JSON.stringify(contenido)).digest('hex').slice(0, 20) + '"';
