@@ -63,6 +63,7 @@ const OPCIONES = {
 };
 
 const SECCIONES = [
+  { id: 'visitas', nombre: 'Visitas', ayuda: 'Cuánta gente visita el sitio, de dónde llega y qué hace. Sin cookies: no se guarda quién es cada persona.' },
   { id: 'animales', nombre: 'Animalitos', ayuda: 'Los rescatados que salen en «Adopta». El orden de aquí es el orden del sitio.',
     titulo: (x) => x.nombre || 'Sin nombre', plantilla: () => ({ nombre: '', especie: 'perro', tipo: 'Perro', foto: '', estado: 'hogar', edad: '', texto: '' }) },
   { id: 'productos', nombre: 'Tienda', ayuda: 'Productos de la tienda con causa: fotos, precios y descripción.',
@@ -88,7 +89,7 @@ const SECCIONES = [
 // ── Estado ──
 let datos = null;      // lo que se está editando
 let original = '';     // como está guardado
-let actual = 'animales';
+let actual = 'visitas';
 
 function sucio() { return JSON.stringify(datos) !== original; }
 function marcar() {
@@ -350,7 +351,8 @@ async function mostrar(id) {
   const zona = $('#zona');
   zona.replaceChildren(el('h1', {}, sec.nombre), el('p', { class: 'ayuda' }, sec.ayuda));
   let cuerpo;
-  if (id === 'historial') cuerpo = await pintarHistorial();
+  if (id === 'visitas') cuerpo = await window.__pintarVisitas();
+  else if (id === 'historial') cuerpo = await pintarHistorial();
   else if (id === 'contacto') cuerpo = pintarContacto();
   else if (id === 'historias') cuerpo = pintarHistorias();
   else if (id === 'deuda') {
@@ -359,6 +361,7 @@ async function mostrar(id) {
   } else if (Array.isArray(datos[id])) cuerpo = pintarLista(sec);
   else cuerpo = el('p', {}, 'Esta sección no existe en los datos.');
   zona.append(cuerpo);
+  $('#barraGuardar').hidden = id === 'visitas' && !sucio();
   window.scrollTo(0, 0);
 }
 

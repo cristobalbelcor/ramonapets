@@ -7,6 +7,38 @@ const wa = t => `https://wa.me/${D.whatsapp}` + (t ? `?text=${encodeURIComponent
 function toast(m){ const t=$("#toast"); t.textContent=m; t.classList.add("on"); clearTimeout(toast.h); toast.h=setTimeout(()=>t.classList.remove("on"),2200); }
 const ext = 'target="_blank" rel="noopener"';
 
+/* ---------- contador de visitas (propio, sin cookies; ver estadisticas.js) ---------- */
+const NO_CONTAR = navigator.globalPrivacyControl === true;  // quien pide no ser rastreado no se cuenta
+function enviar(o){ if(NO_CONTAR) return; const b=JSON.stringify(o);
+  if(navigator.sendBeacon && navigator.sendBeacon("/api/v",b)) return; fetch("/api/v",{method:"POST",body:b,keepalive:true}).catch(()=>{}); }
+let pgRuta=null, pgIni=0, pgPrimera=true;
+function finTiempo(){ if(pgRuta&&pgIni){ const s=Math.round((Date.now()-pgIni)/1000); if(s>0) enviar({k:"t",p:pgRuta,s}); } pgIni=0; }
+function contar(ruta){ if(ruta===pgRuta) return; finTiempo(); pgRuta=ruta; pgIni=Date.now();
+  const o={k:"v",p:ruta};
+  if(pgPrimera){ pgPrimera=false; const q=new URLSearchParams(location.search);
+    Object.assign(o,{r:document.referrer,us:q.get("utm_source")||"",uc:q.get("utm_campaign")||"",um:q.get("utm_medium")||"",l:navigator.language||"",w:screen.width||0});
+    try{ if(!localStorage.getItem("rp-vino")){ o.n=1; localStorage.setItem("rp-vino","1"); } }catch(_){} }
+  enviar(o); }
+const evento=(n,x)=>enviar({k:"e",n,x:String(x||"").slice(0,60),p:pgRuta||location.pathname});
+document.addEventListener("visibilitychange",()=>{ if(document.hidden) finTiempo(); else if(pgRuta) pgIni=Date.now(); });
+addEventListener("pagehide",finTiempo);
+document.addEventListener("click",e=>{
+  const t=e.target, zona=()=>{ const z=t.closest("[id]:not(main):not(body)"); return z?z.id:""; };
+  const ani=t.closest("article.ani"); const nomAni=ani?(($("img",ani)||{}).alt||"").split(",")[0]:"";
+  const a=t.closest("a,button"); if(!a) return;
+  if(a.matches("[data-wa]")) evento("whatsapp", nomAni?"animal: "+nomAni:(a.classList.contains("wa-flot")?"botón flotante":zona()));
+  else if(a.matches("a.plan")) evento("apadrinar", ($("b",a)||{}).textContent||"");
+  else if(a.matches("[data-form]")) evento("formulario", a.dataset.form);
+  else if(a.matches("[data-copiar]")) evento("copiar_cuenta", ($("b",a)||{}).textContent||"");
+  else if(a.matches("[data-compartir]")) evento("compartir", zona());
+  else if(a.matches("[data-add]")){ const pr=D.productos.find(x=>x.id===a.dataset.add); evento("carrito", pr?pr.nombre:a.dataset.add); }
+  else if(a.id==="pedir") evento("pedido", carro.reduce((s,i)=>s+i.n,0)+" artículos");
+  else if(a.matches("[data-reservar]")) evento("rifa", (D.rifas[+a.dataset.reservar]||{}).titulo||"");
+  else if(a.matches('a[href^="mailto:"]')) evento("correo", zona());
+  else { const h=a.getAttribute("href")||""; const red=/instagram\.com/.test(h)?"Instagram":/facebook\.com/.test(h)?"Facebook":/tiktok\.com/.test(h)?"TikTok":/threads\./.test(h)?"Threads":"";
+    if(red) evento("red", red); else if(a.matches("[data-art]")) {} else if(ani && !a.matches("[data-wa]")) evento("animal", nomAni); }
+},true);
+
 /* ---------- enlaces con data-wa / data-form ---------- */
 function enlazar(r=document){
   $$("[data-wa]",r).forEach(a=>{ a.href=wa(a.dataset.wa||"Hola Ramona Pets, quisiera más información"); a.target="_blank"; a.rel="noopener"; });
@@ -69,9 +101,15 @@ $("#formasInicio").innerHTML = D.formas.map(f=>`<a class="banner" href="${f.ir}"
 $$("[data-circulos]").forEach(c=>c.innerHTML = D.categorias.map(k=>`<a class="circ" href="#tienda" data-cat="${k.cat}"><span><img src="${k.img}" alt="" loading="lazy"></span><b>${k.cat}</b></a>`).join(""));
 $("#consejosLista").innerHTML = D.consejos.map((c,i)=>`<article class="consejo"><img src="${c.foto}" alt="" loading="lazy"><div><span class="pill">${c.tag}</span><h3>${c.titulo}</h3><p>${c.resumen}</p><button class="leer" data-art="${i}">Leer artículo →</button></div></article>`).join("");
 const dlg=$("#articulo");
-document.addEventListener("click",e=>{ const b=e.target.closest("[data-art]"); if(!b) return; const c=D.consejos[+b.dataset.art];
+/* Cada artículo tiene su URL (/por-que-esterilizar…), igual que en el servidor (seo.js). */
+const slugArt=t=>String(t).normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLowerCase().replace(/[^a-z0-9]+/g,"-").replace(/^-|-$/g,"");
+const RUTAS_ART=D.consejos.map(c=>slugArt(c.titulo));
+function abrirArt(i){ const c=D.consejos[i]; if(!c) return;
   $("#articuloCuerpo").innerHTML=`<img src="${c.foto}" alt=""><span class="pill">${c.tag}</span><h2>${c.titulo}</h2>${c.cuerpo}<div class="botones"><a class="btn" href="#ayudar">Quiero ayudar</a></div>`;
-  if(dlg.showModal) dlg.showModal(); else dlg.setAttribute("open",""); });
+  history.replaceState(null,"","/"+RUTAS_ART[i]); document.title=c.titulo+" | Aprende con Ramona"; contar("/"+RUTAS_ART[i]); evento("articulo", c.titulo);
+  if(dlg.showModal) dlg.showModal(); else dlg.setAttribute("open",""); }
+document.addEventListener("click",e=>{ const b=e.target.closest("[data-art]"); if(b) abrirArt(+b.dataset.art); });
+dlg.addEventListener("close",()=>{ if(RUTAS_ART.includes(location.pathname.slice(1))){ history.replaceState(null,"","/"+location.hash); actual=null; ir(); } });
 dlg.addEventListener("click",e=>{ if(e.target===dlg || e.target.closest('a[href^="#"]')) dlg.close(); });
 $("#aniInicio").innerHTML = D.animales.map(a=>tarjetaAni(a,true)).join("");
 $("#prodInicio").innerHTML = D.productos.filter(p=>p.destacado).map(tarjetaProd).join("");
@@ -124,12 +162,12 @@ if(!D.rifas.length){
 
 /* ---------- rutas por pantalla ---------- */
 const VISTAS=$$("[data-vista]").map(v=>v.dataset.vista);
-const TITULOS={inicio:"Ramona Pets · Fundación para perros y gatos rescatados",adopta:"Adopta · Ramona Pets",ayudar:"Cómo ayudar · Ramona Pets",tienda:"Tienda con causa · Ramona Pets",rifas:"Rifas · Ramona Pets",nosotros:"Nosotros · Ramona Pets"};
+const TITULOS={inicio:"Fundación Ramona Pets: adopción de perros y gatos en Bogotá",adopta:"Adopta un perro o gato rescatado en Bogotá | Ramona Pets",ayudar:"Dona a una fundación de animales en Bogotá | Ramona Pets",tienda:"Tienda con causa: productos de perritos y gatos | Ramona Pets",rifas:"Rifas solidarias por perros y gatos rescatados | Ramona Pets",nosotros:"Quiénes somos: rescate animal en Bogotá desde 2015 | Ramona Pets"};
 let actual=null;
 function ir(){
-  let id=decodeURIComponent(location.hash.replace(/^#\/?/,""))||"inicio";
+  let id=decodeURIComponent(location.hash.replace(/^#\/?/,""))||vistaDeRuta()||"inicio";
   let el=document.getElementById(id); let v=el&&el.closest("[data-vista]"); v=v?v.dataset.vista:"inicio"; if(!el||!el.closest("[data-vista]")) id=VISTAS.includes(id)?id:(el?id:"inicio");
-  if(v!==actual){ $$("[data-vista]").forEach(s=>s.hidden=s.dataset.vista!==v); actual=v; document.title=TITULOS[v]||TITULOS.inicio; }
+  if(v!==actual){ $$("[data-vista]").forEach(s=>s.hidden=s.dataset.vista!==v); actual=v; document.title=TITULOS[v]||TITULOS.inicio; if(!RUTAS_ART.includes(location.pathname.slice(1))) contar(v==="inicio"?"/":"/"+v); }
   $$("[data-ir]").forEach(a=>a.classList.toggle("on",a.dataset.ir===v));
   $$(".dd").forEach(d=>d.classList.remove("abierto"));
   $$(".saltos a").forEach(a=>a.classList.toggle("on",a.getAttribute("href")==="#"+id));
@@ -137,14 +175,21 @@ function ir(){
   if(VISTAS.includes(id)||!dest) scrollTo({top:0}); else requestAnimationFrame(()=>dest.scrollIntoView({behavior:"smooth",block:"start"}));
 }
 addEventListener("hashchange",ir);
+addEventListener("popstate",ir);
+/* URL propias (/adopta, /tienda…): las leen Google y los agentes de IA; aquí se navegan sin recargar. */
+function vistaDeRuta(){ const p=decodeURIComponent(location.pathname.replace(/^\/|\/$/g,"")); return VISTAS.includes(p)?p:""; }
+document.addEventListener("click",e=>{ const a=e.target.closest('a[href^="/"]'); if(!a||e.metaKey||e.ctrlKey||e.shiftKey||a.target) return;
+  const u=new URL(a.href), p=u.pathname.replace(/^\/|\/$/g,""); if(u.origin!==location.origin||!(p===""||VISTAS.includes(p))) return;
+  e.preventDefault(); history.pushState(null,"",u.pathname+u.hash); ir(); });
 document.addEventListener("click",e=>{ const a=e.target.closest('a[href^="#"]'); if(!a) return; const h=a.getAttribute("href"); if(h==="#") return;
   if(a.dataset.cat){ cat=a.dataset.cat; busca=""; $("#q").value=""; pintarFiltros(); pintarProductos(); }
   if(a.dataset.esp){ esp=a.dataset.esp; pintarFiltrosAni(); pintarAnimales(); }
-  if(h===location.hash){ e.preventDefault(); ir(); } });
+  if(h===location.hash){ e.preventDefault(); ir(); return; }
+  if(location.pathname!=="/"){ e.preventDefault(); history.pushState(null,"","/"+h); ir(); } });
 
 /* ---------- búsqueda ---------- */
 $("#lupa").onclick=()=>{ document.body.classList.toggle("buscando"); if(document.body.classList.contains("buscando")) $("#q").focus(); };
-$("#buscar").addEventListener("submit",e=>{ e.preventDefault(); const q=$("#q").value.trim().toLowerCase(); if(!q) return;
+$("#buscar").addEventListener("submit",e=>{ e.preventDefault(); const q=$("#q").value.trim().toLowerCase(); if(!q) return; evento("buscar", q);
   const ani=D.animales.find(a=>a.nombre.toLowerCase().includes(q)||a.tipo.toLowerCase().includes(q));
   const hayProd=D.productos.some(p=>(p.nombre+" "+p.cat+" "+p.detalle).toLowerCase().includes(q));
   document.body.classList.remove("buscando"); $("#q").blur();
@@ -185,4 +230,5 @@ $$(".dd").forEach(d=>{ const b=$(".dd-b",d); b.addEventListener("keydown",e=>{ i
 document.addEventListener("click",e=>{ if(!e.target.closest(".dd")) $$(".dd").forEach(d=>d.classList.remove("abierto")); });
 
 enlazar(); pintarFiltros(); pintarProductos(); pintarFiltrosAni(); pintarAnimales(); pintarCarro(); marcar(); reiniciar(); ir();
+{ const k=RUTAS_ART.indexOf(decodeURIComponent(location.pathname.slice(1))); if(k>=0) abrirArt(k); }
 })();

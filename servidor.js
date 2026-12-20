@@ -7,6 +7,8 @@ const fs = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
 const vm = require('node:vm');
+const seo = require('./seo.js');
+const stats = require('./estadisticas.js');
 
 const RAIZ = __dirname;
 const DATOS = path.join(RAIZ, 'datos');
@@ -20,6 +22,7 @@ const DIAS_SESION = 30;
 const GUARDAR_VERSIONES = 80;
 
 for (const d of [DATOS, HISTORIAL, SUBIDAS]) fs.mkdirSync(d, { recursive: true });
+stats.iniciar(DATOS);
 
 // ── Contenido ──
 function sembrar() {
@@ -150,6 +153,14 @@ function tipoImagen(b) {
 async function api(req, res, url) {
   const metodo = req.method;
   const ruta = url.pathname;
+  // Contador de visitas: lo manda el sitio con sendBeacon (no puede poner cabeceras). Solo anota, nunca lee.
+  if (ruta === '/api/v' && metodo === 'POST') {
+    let cuerpo = Buffer.alloc(0);
+    try { cuerpo = await leerCuerpo(req, 2048); } catch { /* demasiado grande */ }
+    stats.recibir(req, cuerpo, conSesion(req));
+    res.writeHead(204, { ...BASE_CABECERAS, 'Cache-Control': 'no-store' });
+    return res.end();
+  }
   // Todo lo que escribe exige la cabecera propia (frena envíos desde otros sitios).
   if (metodo !== 'GET' && req.headers['x-panel'] !== '1') return json(res, 403, { error: 'Petición no permitida.' });
 
@@ -176,6 +187,7 @@ async function api(req, res, url) {
     guardarSesiones();
     return json(res, 200, { ok: true }, { 'Set-Cookie': 'rp_panel=; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=0' });
   }
+  if (ruta === '/api/estadisticas' && metodo === 'GET') return json(res, 200, stats.resumen(Number(url.searchParams.get('dias')) || 30));
   // La versión (ETag) evita que un panel abierto hace rato pise lo que otro guardó después.
   if (ruta === '/api/contenido' && metodo === 'GET') return json(res, 200, contenido, { ETag: version() });
   if (ruta === '/api/contenido' && metodo === 'PUT') {
@@ -232,6 +244,11 @@ const servidor = http.createServer(async (req, res) => {
       return res.end('window.RP = ' + JSON.stringify(contenido).replace(/</g, '\\u003c') + ';\n');
     }
     if (ruta === '/panel') { res.writeHead(301, { Location: '/panel/' }); return res.end(); }
+    // Páginas con URL propia, robots.txt, sitemap.xml y llms.txt (ver seo.js).
+    const fechaDatos = () => { try { return fs.statSync(ARCH_DATOS).mtimeMs; } catch { return 0; } };
+    // Robots y vistas previas de enlaces compartidos: se anotan en las páginas y archivos para robots.
+    if (!/\.(css|js|png|jpe?g|webp|svg|ico|gif|woff2|webmanifest)$/i.test(ruta) && !ruta.startsWith('/panel')) stats.robotVisita(req, ruta);
+    if (seo.manejar(ruta, res, contenido, RAIZ, fechaDatos, BASE_CABECERAS)) return;
     if (ruta.startsWith('/subidas/')) {
       const nombre = path.basename(ruta);
       if (!/^[\w.-]+\.(jpg|png|webp)$/.test(nombre)) return noHay(res);
@@ -244,7 +261,7 @@ const servidor = http.createServer(async (req, res) => {
     const completo = path.join(RAIZ, rel);
     const partes = rel.split('/').filter(Boolean);
     if (!completo.startsWith(RAIZ + path.sep) || partes.some((p) => p.startsWith('.')) ||
-        partes[0] === 'datos' || partes[0] === 'node_modules' || rel === '/servidor.js' || rel === '/data.js' ||
+        partes[0] === 'datos' || partes[0] === 'node_modules' || rel === '/servidor.js' || rel === '/seo.js' || rel === '/estadisticas.js' || rel === '/data.js' ||
         !TIPOS[path.extname(completo).toLowerCase()]) return noHay(res);
     const esPanel = partes[0] === 'panel';
     const cache = esPanel || completo.endsWith('.html') ? 'no-store' : 'public, max-age=3600';
