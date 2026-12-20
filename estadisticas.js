@@ -156,7 +156,7 @@ function lugar(req) {
   const h = req.headers;
   const dec = (v) => { try { return decodeURIComponent(String(v || '')); } catch { return String(v || ''); } };
   const pais = String(h['cf-ipcountry'] || '').toUpperCase();
-  return { pa: /^[A-Z]{2}$/.test(pais) && pais !== 'XX' && pais !== 'T1' ? pais : '', ci: corto(dec(h['cf-ipcity']), 40), re: corto(dec(h['cf-region']), 40) };
+  return { pa: /^[A-Z]{2}$/.test(pais) && pais !== 'XX' && pais !== 'T1' ? pais : '', ci: corto(dec(h['cf-ipcity']), 40), re: corto(dec(h['cf-region']).replace(/\s+(Department|Province|State|Region)$/i, ''), 40) };
 }
 
 // ── Freno simple contra abusos ──
